@@ -1,13 +1,21 @@
 import json, os, random, time
+from concurrent.futures import ThreadPoolExecutor
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 
-MSGS_PER_RUN = 3
-VIDS = [
-    "KhiFJYF6YvM", "XlB9lDKs0j8", "QSs_xB3OouA", "w2836ZRu3a4", "fp9s1NIRBZc",
-    "pKCydXdAotc", "eNhk1W7XVvM", "Fu8qkrKdBEE", "7F8eDOyRKSs",
-]
+MSGS_PER_BOT = 3
+PAIRS = {
+    "token_007.json": "KhiFJYF6YvM",
+    "token_0786.json": "XlB9lDKs0j8",
+    "token_111.json": "QSs_xB3OouA",
+    "token_12.json": "w2836ZRu3a4",
+    "token_1980.json": "fp9s1NIRBZc",
+    "token_232.json": "pKCydXdAotc",
+    "token_312.json": "eNhk1W7XVvM",
+    "token_5.json": "Fu8qkrKdBEE",
+    "token_msp.json": "7F8eDOyRKSs",
+}
 TRUTHS = [
     "people dont miss you they miss what you used to do for them",
     "most loyalty disappears the moment you stop being useful",
@@ -46,52 +54,41 @@ TRUTHS = [
     "what you tolerate today becomes your normal tomorrow",
 ]
 
-raw_all = os.environ.get("ALL9_TOKENS_JSON", "").strip()
-if not raw_all:
+tok_map = json.loads(os.environ.get("ALL9_TOKENS_JSON", "{}"))
+if not tok_map:
     raise SystemExit("ALL9_TOKENS_JSON secret missing!")
-tok_map = json.loads(raw_all)
 
-bots = []
-for fn, tj in sorted(tok_map.items()):
+def run_pair(fn, vid):
+    raw = tok_map.get(fn)
+    if not raw:
+        return
     try:
-        creds = Credentials.from_authorized_user_info(json.loads(tj))
+        creds = Credentials.from_authorized_user_info(json.loads(raw))
         if not creds.valid and creds.refresh_token:
             creds.refresh(Request())
         yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
-        ch = yt.channels().list(part="snippet", mine=True).execute()["items"][0]["snippet"]["title"].strip()
-        bots.append((ch, yt))
+        name = yt.channels().list(part="snippet", mine=True).execute()["items"][0]["snippet"]["title"].strip()
+        items = yt.videos().list(part="liveStreamingDetails", id=vid).execute().get("items", [])
+        chat_id = items[0].get("liveStreamingDetails", {}).get("activeLiveChatId") if items else None
+        if not chat_id:
+            print(f"[OFFLINE] {name} -> {vid}")
+            return
+        for i, msg in enumerate(random.sample(TRUTHS, MSGS_PER_BOT), 1):
+            try:
+                yt.liveChatMessages().insert(
+                    part="snippet",
+                    body={"snippet": {"liveChatId": chat_id, "type": "textMessageEvent", "textMessageDetails": {"messageText": msg}}},
+                ).execute()
+                print(f"[OK {i}/{MSGS_PER_BOT}] {name} -> {vid}: {msg}")
+            except Exception as e:
+                print(f"[ERR] {name} -> {vid}: {str(e)[:80]}")
+                if "quotaExceeded" in str(e) or "dailyLimitExceeded" in str(e):
+                    break
+            if i < MSGS_PER_BOT:
+                time.sleep(random.randint(6, 12))
     except Exception as e:
-        print(f"Skip {fn}: {e}")
+        print(f"[SKIP] {fn}: {str(e)[:80]}")
 
-if not bots:
-    raise SystemExit("No active bots!")
-
-live = []
-for vid in VIDS:
-    try:
-        items = bots[0][1].videos().list(part="liveStreamingDetails", id=vid).execute().get("items", [])
-        cid = items[0].get("liveStreamingDetails", {}).get("activeLiveChatId") if items else None
-        if cid:
-            live.append((vid, cid))
-    except Exception as e:
-        print(f"Check err {vid}: {e}")
-
-if not live:
-    print("No streams live right now.")
-    raise SystemExit(0)
-
-slot = (int(time.time()) // 600) * MSGS_PER_RUN
-msgs = random.sample(TRUTHS, min(MSGS_PER_RUN, len(TRUTHS)))
-for i, msg in enumerate(msgs):
-    name, yt = bots[(slot + i) % len(bots)]
-    vid, chat_id = live[(slot + i) % len(live)]
-    try:
-        yt.liveChatMessages().insert(
-            part="snippet",
-            body={"snippet": {"liveChatId": chat_id, "type": "textMessageEvent", "textMessageDetails": {"messageText": msg}}},
-        ).execute()
-        print(f"[{i+1}/{len(msgs)}] [{name}] -> {vid}: {msg}")
-    except Exception as e:
-        print(f"[{i+1}/{len(msgs)}] [{name}] ERR: {str(e)[:80]}")
-    if i < len(msgs) - 1:
-        time.sleep(random.randint(8, 15))
+with ThreadPoolExecutor(max_workers=len(PAIRS)) as ex:
+    for fn, vid in PAIRS.items():
+        ex.submit(run_pair, fn, vid)
