@@ -1,0 +1,15 @@
+name: XP9 Dark Reality Cloud
+on:
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib
+      - env:
+          ALL9_TOKENS_JSON: ${{ secrets.ALL9_TOKENS_JSON }}
+        run: python run.py
