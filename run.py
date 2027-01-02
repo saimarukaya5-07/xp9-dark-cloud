@@ -6,7 +6,7 @@ from googleapiclient.discovery import build
 
 MSGS_PER_BOT = 3
 PAIRS = {
-    "token_007.json": "KhiFJYF6YvM",
+    "token_007.json": "eNhk1W7XVvM",
     "token_0786.json": "XlB9lDKs0j8",
     "token_111.json": "QSs_xB3OouA",
     "token_12.json": "w2836ZRu3a4",
